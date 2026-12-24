@@ -1,151 +1,150 @@
-import { useEffect, useRef, useState } from 'react'
-import bundledHelplines from './helplines.json'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { ApiError, bootstrap, createApi, errorText, type Api, type Profile } from './api'
+import bundled from './helplines.json'
+import { HelplineList, RichText } from './Help'
+import { Icon } from './Icon'
+import LoginPage from './LoginPage'
+import { ConsentPage, InvitePage } from './Onboarding'
+import Chat from './Chat'
+import Doctor from './Doctor'
 
-type Message = { role: 'user' | 'assistant'; content: string }
-type Helplines = typeof bundledHelplines
-
-function CallLink({ number }: { number: string }) {
-  return <a href={`tel:${number.replace(/\D/g, '')}`}>{number}</a>
-}
-
-function HelplineList({ data }: { data: Helplines }) {
+function Panel({ children }: { children: ReactNode }) {
   return (
-    <ul className="helplines">
-      {data.helplines.map((h) => (
-        <li key={h.name}>
-          <strong>{h.name}</strong>{' '}
-          {h.numbers.map((n, i) => (
-            <span key={n}>{i > 0 && ' or '}<CallLink number={n} /></span>
-          ))}{' '}
-          ({h.hours})
-        </li>
-      ))}
-      <li><strong>Immediate danger</strong> <CallLink number={data.emergency} /></li>
-    </ul>
+    <main className="panel-wrap">
+      <div className="panel">
+        <div className="lake" aria-hidden="true" />
+        <section className="panel-content">{children}</section>
+      </div>
+    </main>
   )
 }
 
-/** Shows **bold** as bold and turns known helpline numbers into call links. */
-function RichText({ text, data }: { text: string; data: Helplines }) {
-  const numbers = [...data.helplines.flatMap((h) => h.numbers), data.emergency]
-  const pattern = new RegExp(`(\\*\\*.+?\\*\\*|(?<![\\d-])(?:${numbers.join('|')})(?![\\d-]))`)
-  return text.split(pattern).map((part, i) => {
-    if (i % 2 === 0) return part
-    return part.startsWith('**') ? <strong key={i}>{part.slice(2, -2)}</strong> : <CallLink key={i} number={part} />
-  })
-}
-
 export default function App() {
-  const [messages, setMessages] = useState<Message[]>([])
-  const [input, setInput] = useState('')
-  const [loading, setLoading] = useState(false)
-  const [showHelp, setShowHelp] = useState(false)
-  const [helplines, setHelplines] = useState<Helplines>(bundledHelplines)
+  const [config, setConfig] = useState<Awaited<ReturnType<typeof bootstrap>>>()
+  const [user, setUser] = useState<string | null>()
+  const [profile, setProfile] = useState<{ api: Api; value: Profile }>()
+  const [revision, setRevision] = useState(0)
+  const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const dialogRef = useRef<HTMLDialogElement>(null)
-  const bottomRef = useRef<HTMLDivElement>(null)
+  const [help, setHelp] = useState<boolean | string>(false)
+  const [helplines, setHelplines] = useState(bundled)
+  const dialog = useRef<HTMLDialogElement>(null)
+  const client = config?.client
 
   useEffect(() => {
-    fetch('/api/helplines')
-      .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then(setHelplines)
-      .catch(() => {}) // the bundled copy stays in place
-    fetch('/api/history')
-      .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then((d) => setMessages((current) => (current.length ? current : d.messages)))
-      .catch(() => setNotice('Earlier messages could not be loaded.'))
+    const controller = new AbortController()
+    bootstrap(controller.signal).then(setConfig).catch(() => {
+      if (!controller.signal.aborted) setError('We couldn’t connect to RAAHAT. Please try again.')
+    })
+    return () => controller.abort()
   }, [])
 
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages, loading])
+    if (!client) return
+    const { data } = client.auth.onAuthStateChange((_event, session) => {
+      // Leave async auth calls to the effect below, outside Supabase's session lock.
+      setUser(session?.user.id ?? null)
+      if (!session) {
+        setProfile(undefined)
+        setError('')
+      }
+    })
+    return () => data.subscription.unsubscribe()
+  }, [client])
 
-  async function send(e: React.FormEvent) {
-    e.preventDefault()
-    const text = input.trim()
-    if (!text || loading) return
-    setInput('')
+  const refresh = useCallback(() => {
+    setProfile(undefined)
+    setError('')
+    setRevision(value => value + 1)
+  }, [])
+
+  const api = useMemo(() => client && user ? createApi(client, user, () => {
+    setUser(current => current === user ? null : current)
+    setNotice('Your session has expired. Please sign in again.')
+  }) : null, [client, user])
+
+  useEffect(() => {
+    if (!api) return
+    let active = true
+    api<Profile>('/me').then(data => {
+      if (!active) return
+      setProfile({ api, value: data })
+      setNotice('')
+      setError('')
+      if (data.role !== 'patient') return
+      api<typeof bundled>('/helplines').then(lines => {
+        if (active && lines.helplines?.length && lines.emergency) setHelplines(lines)
+      }).catch(() => {}) // The bundled numbers work even when the service is down.
+    }).catch(err => {
+      if (!active) return
+      if (err instanceof ApiError && err.code === 'email_not_confirmed') {
+        setNotice(err.message)
+        setUser(null)
+      } else setError(errorText(err))
+    })
+    return () => { active = false }
+  }, [api, revision])
+
+  async function signOut() {
+    if (!client) return
+    setHelp(false)
     setNotice('')
-    setLoading(true)
-    setMessages((m) => [...m, { role: 'user', content: text }])
-    try {
-      const res = await fetch('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: text }),
-      })
-      if (!res.ok) throw new Error()
-      const data = await res.json()
-      // Stays visible until a new chat: a calmer next message does not mean the person is safe.
-      if (data.is_crisis === true) setShowHelp(true)
-      setMessages((m) => [...m, { role: 'assistant', content: data.response }])
-    } catch {
-      // The server could not check this message for risk, so show the helplines anyway.
-      setShowHelp(true)
-      setMessages((m) => [...m, {
-        role: 'assistant',
-        content: "I can't reply right now. If you need someone to talk to, the helplines above are available.",
-      }])
-    } finally {
-      setLoading(false)
-    }
+    const { error } = await client.auth.signOut({ scope: 'local' })
+    if (error) setError('Could not sign out. Please try again.')
   }
 
-  async function deleteChat() {
-    dialogRef.current?.close()
-    try {
-      const res = await fetch('/api/history', { method: 'DELETE' })
-      if (!res.ok) throw new Error()
-      setMessages([])
-      setShowHelp(false)
-      setNotice('')
-    } catch {
-      setNotice('Your chat could not be deleted. Please try again.')
-    }
+  // Never render one account's profile while a different account is loading.
+  const me = profile?.api === api ? profile.value : undefined
+  const doctor = me?.role === 'doctor'
+  const chat = me?.role === 'patient' && me.patient?.has_consent
+
+  function screen() {
+    if (config && user === null) return <Panel><LoginPage client={config.client} notice={notice} /></Panel>
+    if (error) return <Panel>
+      <div className="stack">
+        <h1>Connection problem</h1>
+        <p role="alert">{error}</p>
+        <button onClick={config ? refresh : () => location.reload()}>Try again</button>
+      </div>
+    </Panel>
+    if (!config || !api || !me) return <main className="loading" role="status">Connecting to RAAHAT…</main>
+    if (doctor) return <Doctor key={me.id} api={api} name={me.full_name} />
+    if (!me.patient) return <Panel><InvitePage api={api} refresh={refresh} /></Panel>
+    if (!chat) return <Panel><ConsentPage api={api} refresh={refresh} signOut={signOut}
+      doctor={me.patient.doctor_name} version={config.version} /></Panel>
+    return <Chat key={me.patient.id} api={api} refresh={refresh} doctor={me.patient.doctor_name}
+      helplines={helplines} pinHelp={setHelp} />
   }
 
   return (
-    <div className="app">
+    <div className={chat ? 'app chatting' : 'app'}>
       <header>
-        <h1>RAAHAT · राहत</h1>
-        <button onClick={() => dialogRef.current?.showModal()} disabled={loading || !messages.length}>New Chat</button>
-      </header>
-      {showHelp && (
-        <section className="banner" role="alert">
-          <strong>Please talk to someone now. Tap a number to call.</strong>
-          <HelplineList data={helplines} />
-        </section>
-      )}
-      {notice && <div className="notice" role="status">{notice}</div>}
-      <div className="messages" aria-live="polite">
-        {!messages.length && !loading && (
-          <section className="welcome">
-            <h2>Hi, I'm here to listen.</h2>
-            <p>Talk to me about how you're feeling, in English, Hindi or Hinglish.</p>
-            <p>I'm an AI companion, not a doctor, and no one is monitoring this chat live. If you need urgent support:</p>
-            <HelplineList data={helplines} />
-          </section>
-        )}
-        {messages.map((m, i) => (
-          <div key={i} className={`msg ${m.role}`}>
-            {m.role === 'assistant' ? <RichText text={m.content} data={helplines} /> : m.content}
+        <div className="row topbar">
+          <div className="brand"><img alt="" src={import.meta.env.BASE_URL + 'favicon.svg'} />
+            RAAHAT <span lang="hi">राहत</span>
           </div>
-        ))}
-        {loading && <div className="msg assistant" aria-label="RAAHAT is replying">…</div>}
-        <div ref={bottomRef} />
-      </div>
-      <form onSubmit={send}>
-        <input value={input} onChange={(e) => setInput(e.target.value)} maxLength={2000}
-          aria-label="Your message" placeholder="How are you feeling?" />
-        <button disabled={loading || !input.trim()}>Send</button>
-      </form>
-      <dialog ref={dialogRef} aria-labelledby="delete-title">
-        <h2 id="delete-title">Delete this chat?</h2>
-        <p>Starting a new chat permanently deletes the current messages.</p>
-        <div className="actions">
-          <button className="secondary" autoFocus onClick={() => dialogRef.current?.close()}>Keep chat</button>
-          <button onClick={deleteChat}>Delete and start new</button>
+          <div className="actions">
+            {!doctor && <button className="help" onClick={() => dialog.current?.showModal()}>
+              <Icon name="phone" />Get help now
+            </button>}
+            {user && <button className="plain logout" onClick={signOut} aria-label="Sign out" title="Sign out">
+              <Icon name="logout" /><span>Sign out</span>
+            </button>}
+          </div>
         </div>
+      </header>
+      {help && !doctor && <section className="banner" role="alert">
+        {typeof help === 'string' && !chat
+          ? <div className="crisis"><RichText text={help} data={helplines} /></div>
+          : <><strong>Please reach out now. No one monitors this chat live.</strong>
+            <HelplineList data={helplines} /></>}
+      </section>}
+      {screen()}
+      <dialog ref={dialog} aria-labelledby="help-title">
+        <h2 id="help-title">Get help now</h2>
+        <p>No one monitors this chat live. Tap a number to call.</p>
+        <HelplineList data={helplines} />
+        <button className="secondary" onClick={() => dialog.current?.close()}>Close</button>
       </dialog>
     </div>
   )
