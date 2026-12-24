@@ -3,7 +3,8 @@
 fastapi
 uvicorn
 pydantic
-supabase
+postgrest
+httpx
 groq
 langchain-core
 langchain-community

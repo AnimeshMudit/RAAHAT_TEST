@@ -1,54 +1,51 @@
-"""Chat history in Supabase, keyed by session_id ("web", "cli", "tg_<chat_id>").
+"""Chat history. Every store has the same three methods, so brain.py doesn't care which it gets."""
+from collections import defaultdict, deque
 
-Uses the existing tables: users(id, username, password_hash, auth_provider, is_verified)
-and messages(user_id -> users.id, role, content, created_at). Each session_id gets one
-lightweight users row (username = session_id) so the messages foreign key is satisfied.
-"""
-import os
-from functools import lru_cache
-
-from dotenv import load_dotenv
-from supabase import Client, ClientOptions, create_client
-
-load_dotenv()
-
-# Stored roles in the live DB are "user" / "ai"; the rest of the app uses "assistant".
-_TO_DB = {"assistant": "ai"}
-_FROM_DB = {"ai": "assistant"}
+from postgrest import SyncPostgrestClient
 
 
-@lru_cache(maxsize=1)
-def _client() -> Client:
-    options = ClientOptions(postgrest_client_timeout=10)
-    return create_client(os.getenv("SUPABASE_URL"), os.getenv("SUPABASE_KEY"), options=options)
+class PatientHistory:
+    """A patient's saved history, using a connection limited to the signed-in person."""
+
+    def __init__(self, db: SyncPostgrestClient, patient_id: str):
+        self.db, self.patient_id = db, patient_id
+
+    def fetch(self, limit: int = 10, before: int | None = None) -> list[dict]:
+        """Last `limit` messages, oldest first. `before` is a message id, for loading older ones."""
+        query = (self.db.from_("chat_messages").select("id,role,content,is_crisis,created_at")
+                 .eq("patient_id", self.patient_id))
+        if before is not None:
+            query = query.lt("id", before)
+        return list(reversed(query.order("id", desc=True).limit(limit).execute().data))
+
+    def save(self, role: str, content: str, is_crisis: bool = False) -> None:
+        self.db.from_("chat_messages").insert(
+            {"patient_id": self.patient_id, "role": role, "content": content, "is_crisis": is_crisis},
+            returning="minimal",
+        ).execute()
+
+    def clear(self) -> None:
+        self.db.from_("chat_messages").delete(returning="minimal").eq("patient_id", self.patient_id).execute()
 
 
-@lru_cache(maxsize=256)
-def _user_id(session_id: str) -> str:
-    """Get (or lazily create) the users row for this session and return its id."""
-    users = _client().table("users")
-    found = users.select("id").eq("username", session_id).limit(1).execute()
-    if found.data:
-        return found.data[0]["id"]
-    row = {"username": session_id, "password_hash": None, "auth_provider": "local", "is_verified": True}
-    return users.insert(row).execute().data[0]["id"]
+class TemporaryHistory:
+    """Kept in memory only and lost on restart. For the CLI, and Telegram until accounts can be linked."""
+
+    def __init__(self, keep: int = 20):
+        self._messages: deque[dict] = deque(maxlen=keep)
+
+    def fetch(self, limit: int = 10) -> list[dict]:
+        return list(self._messages)[-limit:]
+
+    def save(self, role: str, content: str, is_crisis: bool = False) -> None:
+        self._messages.append({"role": role, "content": content, "is_crisis": is_crisis})
+
+    def clear(self) -> None:
+        self._messages.clear()
 
 
-def save_message(session_id: str, role: str, content: str) -> None:
-    _client().table("messages").insert(
-        {"user_id": _user_id(session_id), "role": _TO_DB.get(role, role), "content": content}
-    ).execute()
+_temporary: defaultdict[str, TemporaryHistory] = defaultdict(TemporaryHistory)
 
 
-def fetch_history(session_id: str, limit: int = 10) -> list[dict]:
-    """Last `limit` messages, oldest first, as [{"role": "user"|"assistant", "content": str}]."""
-    rows = (
-        _client().table("messages").select("role,content")
-        .eq("user_id", _user_id(session_id))
-        .order("created_at", desc=True).limit(limit).execute().data
-    )
-    return [{"role": _FROM_DB.get(r["role"], r["role"]), "content": r["content"]} for r in reversed(rows)]
-
-
-def clear_history(session_id: str) -> None:
-    _client().table("messages").delete().eq("user_id", _user_id(session_id)).execute()
+def temporary(session_id: str) -> TemporaryHistory:
+    return _temporary[session_id]
