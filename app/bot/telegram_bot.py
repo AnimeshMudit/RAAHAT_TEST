@@ -9,7 +9,7 @@ from telegram import Update
 from telegram.constants import ParseMode
 from telegram.ext import ApplicationBuilder, CommandHandler, ContextTypes, MessageHandler, filters
 
-from app.core import brain
+from app.core import brain, memory
 from app.core.helplines import EMERGENCY_NUMBER, HELPLINES
 
 load_dotenv()
@@ -38,7 +38,7 @@ async def handle_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chat_id = update.effective_chat.id
     async with _chat_locks[chat_id]:
-        result = await asyncio.to_thread(brain.chat, f"tg_{chat_id}", update.message.text)
+        result = await asyncio.to_thread(brain.chat, memory.temporary(f"tg_{chat_id}"), update.message.text)
         await update.message.reply_text(to_html(result["response"]), parse_mode=ParseMode.HTML)
 
 

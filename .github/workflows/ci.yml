@@ -16,6 +16,9 @@ jobs:
           cache: pip
       - run: pip install -r requirements-dev.txt -c constraints.txt
       - run: pytest -q tests
+      - run: scripts/test_db.sh
+        env:
+          PYTHON: python
 
   frontend:
     runs-on: ubuntu-latest

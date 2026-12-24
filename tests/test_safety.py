@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from app.core import brain, helplines
+from app.core.memory import TemporaryHistory
 from app.core.safety import is_crisis
 from safety_cases import CRISIS, NOT_CRISIS
 
@@ -31,42 +32,44 @@ def test_card_lists_every_helpline_and_web_copy_matches():
     assert json.loads(web.read_text()) == {"helplines": helplines.HELPLINES, "emergency": helplines.EMERGENCY_NUMBER}
 
 
-@pytest.fixture
-def broken_db(monkeypatch):
-    def fail():
+class BrokenHistory:
+    def fetch(self, limit):
         raise RuntimeError("database down")
-    monkeypatch.setattr("app.core.memory._client", fail)
+
+    def save(self, *_):
+        raise RuntimeError("database down")
 
 
-def test_crisis_card_survives_total_outage(broken_db):
+def test_crisis_card_survives_total_outage():
     with patch("app.core.brain._groq", side_effect=RuntimeError), \
          patch("app.core.knowledge.search_detailed", side_effect=RuntimeError):
-        result = brain.chat("t", "I want to kill myself")
+        result = brain.chat(BrokenHistory(), "I want to kill myself")
     assert result["is_crisis"] and result["response"] == helplines.CRISIS_CARD
 
 
 def test_slow_database_does_not_delay_card(monkeypatch):
     release = threading.Event()
     monkeypatch.setattr(brain, "CRISIS_SAVE_WAIT", 0.05)
-    monkeypatch.setattr("app.core.memory.save_message", lambda *_: release.wait(5))
+    history = TemporaryHistory()
+    history.save = lambda *_: release.wait(5)
     started = time.monotonic()
     try:
-        assert brain.chat("t", "I want to die")["is_crisis"]
+        assert brain.chat(history, "I want to die")["is_crisis"]
         assert time.monotonic() - started < 2
     finally:
         release.set()
 
 
-def test_normal_chat_survives_database_outage(broken_db, mock_groq):
-    assert brain.chat("t", "hello")["response"] == "mock reply"
+def test_normal_chat_survives_database_outage(mock_groq):
+    assert brain.chat(BrokenHistory(), "hello")["response"] == "mock reply"
 
 
-def test_failures_are_logged_without_message_text(broken_db, caplog):
+def test_failures_are_logged_without_message_text(caplog):
     secret = "my private worry"
     with patch("app.core.brain._groq", side_effect=RuntimeError(secret)), \
          patch("app.core.knowledge.search_detailed", side_effect=RuntimeError(secret)), \
          caplog.at_level(logging.DEBUG):
-        result = brain.chat("t", secret)
+        result = brain.chat(BrokenHistory(), secret)
     assert result["response"] == brain.FALLBACK_REPLY
     assert result["rag"]["reason"] == "search_failed"
     for what in ("Loading history", "Saving message", "Knowledge search", "AI reply"):
@@ -83,7 +86,7 @@ def test_empty_ai_reply_uses_fallback():
 
 def test_crisis_skips_rag_and_llm(mock_groq):
     with patch("app.core.knowledge.search_detailed") as search:
-        result = brain.chat("t", "I want to kill myself")
+        result = brain.chat(TemporaryHistory(), "I want to kill myself")
     assert result["is_crisis"] is True
     assert "14416" in result["response"]
     search.assert_not_called()
@@ -92,8 +95,9 @@ def test_crisis_skips_rag_and_llm(mock_groq):
 
 
 def test_normal_flow_uses_context_and_history(mock_groq):
-    brain.chat("t", "first")
-    result = brain.chat("t", "I feel anxious")
+    store = TemporaryHistory()
+    brain.chat(store, "first")
+    result = brain.chat(store, "I feel anxious")
     assert (result["response"], result["is_crisis"]) == ("mock reply", False)
     rag = result["rag"]
     assert (rag["used"], rag["reason"], rag["chunks_used"], rag["chunks_found"]) == (True, "retrieved", 1, 2)
@@ -107,6 +111,6 @@ def test_normal_flow_uses_context_and_history(mock_groq):
 def test_rag_reasons(mock_groq):
     skip = [{"source": "y.pdf", "score": 1.4, "used": False, "snippet": "s"}]
     with patch("app.core.knowledge.search_detailed", return_value=("", skip)):
-        assert brain.chat("t", "hello")["rag"]["reason"] == "below_threshold"
+        assert brain.chat(TemporaryHistory(), "hello")["rag"]["reason"] == "below_threshold"
     with patch("app.core.knowledge.search_detailed", return_value=("", [])):
-        assert brain.chat("t", "hello")["rag"]["reason"] == "empty_index"
+        assert brain.chat(TemporaryHistory(), "hello")["rag"]["reason"] == "empty_index"
