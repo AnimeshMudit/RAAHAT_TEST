@@ -1,4 +1,5 @@
 import asyncio
+import threading
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from app.bot import telegram_bot
@@ -23,5 +24,49 @@ def test_telegram_handler(mock_groq):
     update.message.text = "hello"
     update.message.reply_text = AsyncMock()
     asyncio.run(telegram_bot.handle_message(update, None))
-    update.message.reply_text.assert_awaited_once_with("mock reply")
+    update.message.reply_text.assert_awaited_once_with("mock reply", parse_mode="HTML")
     assert [m["content"] for m in memory.fetch_history("tg_42")] == ["hello", "mock reply"]
+
+
+def _update(chat_id, text):
+    update = MagicMock()
+    update.effective_chat.id = chat_id
+    update.message.text = text
+    update.message.reply_text = AsyncMock()
+    return update
+
+
+def test_telegram_formatting_is_escaped():
+    assert telegram_bot.to_html("**Hi** 2 < 3 & <b>") == "<b>Hi</b> 2 &lt; 3 &amp; &lt;b&gt;"
+
+
+def test_telegram_start():
+    update = _update(1, "/start")
+    asyncio.run(telegram_bot.handle_start(update, None))
+    text = update.message.reply_text.await_args.args[0]
+    assert "not a doctor" in text and "14416" in text
+
+
+def test_telegram_slow_chat_does_not_block_others():
+    release = threading.Event()
+
+    def fake_chat(session_id, text):
+        if session_id == "tg_1":
+            assert release.wait(5)
+        return {"response": text}
+
+    async def scenario():
+        slow, fast = _update(1, "slow"), _update(2, "fast")
+        task = asyncio.create_task(telegram_bot.handle_message(slow, None))
+        await asyncio.sleep(0.05)
+        try:
+            await asyncio.wait_for(telegram_bot.handle_message(fast, None), 2)
+            fast.message.reply_text.assert_awaited_once()
+            slow.message.reply_text.assert_not_awaited()
+        finally:
+            release.set()
+        await task
+
+    with patch("app.core.brain.chat", side_effect=fake_chat):
+        asyncio.run(scenario())
+    assert telegram_bot.build_app("1:x").concurrent_updates > 1

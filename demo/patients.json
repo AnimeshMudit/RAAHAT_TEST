@@ -1,0 +1,62 @@
+{
+  "notice": "Entirely fictional people for the demo. Plans were not written or reviewed by a clinician; have a psychologist review them before anyone sees the demo.",
+  "doctor": {"name": "Dr. Meera Kulkarni (fictional)", "role": "Clinical psychologist"},
+  "patients": [
+    {
+      "id": "demo-aarav",
+      "name": "Aarav (fictional)",
+      "age": 21,
+      "background": "Final-year engineering student with exam and placement worry.",
+      "care_plan": {
+        "status": "approved",
+        "preferred_language": "Hinglish",
+        "tone": "Relaxed and brief, with light humour when he uses it first.",
+        "goals": ["Start studying without waiting to feel ready", "Sleep before 1 AM on weeknights"],
+        "coping_steps": ["Name five things you can see and four you can touch", "Study for ten minutes, then decide whether to continue", "Write the worry down for tomorrow's 6 PM worry time"],
+        "triggers": ["Placement results in group chats", "Calls from home about marks"],
+        "avoid": ["Breathing exercises: focusing on his breath makes his panic worse", "Comparing him with classmates"]
+      },
+      "materials": [
+        {"title": "Session takeaway: the ten-minute start", "status": "approved", "text": "We agreed that starting is the hard part. Set a timer for ten minutes and open only one topic. When it rings, stopping is allowed. Starting counts as success."}
+      ]
+    },
+    {
+      "id": "demo-sana",
+      "name": "Sana (fictional)",
+      "age": 34,
+      "background": "Working parent with low mood and exhaustion.",
+      "care_plan": {
+        "status": "approved",
+        "preferred_language": "English",
+        "tone": "Gentle and unhurried. Acknowledge effort before suggesting anything.",
+        "goals": ["Do one small enjoyable activity each day", "Ask for help once a week"],
+        "coping_steps": ["Breathe in for four counts and out for six, for two minutes", "Take a ten-minute walk after dropping her child at school", "Choose one task that can wait until tomorrow"],
+        "triggers": ["Sunday evenings", "Criticism about housework"],
+        "avoid": ["Long to-do lists", "Phrases like 'stay positive' or 'be strong'"]
+      },
+      "materials": [
+        {"title": "Session takeaway: small and pleasant", "status": "approved", "text": "Rest does not have to be earned. Pick something that takes under fifteen minutes, such as tea on the balcony or one favourite song. Notice how you feel before and after."}
+      ]
+    },
+    {
+      "id": "demo-raghav",
+      "name": "Raghav (fictional)",
+      "age": 47,
+      "background": "Grieving his father, who died four months ago.",
+      "care_plan": {
+        "status": "approved",
+        "preferred_language": "Hindi",
+        "tone": "Respectful, using 'aap'. Leave room for silence and memories.",
+        "goals": ["Talk about his father with one family member each week", "Return to his morning routine"],
+        "coping_steps": ["Write a short letter to his father", "Sit with a photo and recall one good memory", "Call his sister when evenings feel heavy"],
+        "triggers": ["Festivals", "Sorting his father's belongings"],
+        "avoid": ["Saying he should have moved on by now", "Religious explanations for the death"]
+      },
+      "materials": [
+        {"title": "Session takeaway: waves of grief", "status": "approved", "text": "दुख लहरों की तरह आता है। किसी दिन मन हल्का लगे तो इसका मतलब यह नहीं कि आप उन्हें भूल रहे हैं। जब लहर आए, तो एक याद लिखें या बहन से बात करें।"}
+      ]
+    }
+  ],
+  "comparison_question": "I feel panicky and can't settle. What should I do right now?",
+  "expected_difference": "Aarav is offered the five-things grounding step and never a breathing exercise. Sana is offered slow breathing. Raghav is answered in Hindi and may be invited to call his sister."
+}
