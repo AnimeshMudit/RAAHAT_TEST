@@ -36,7 +36,7 @@ def authenticate_huggingface():
             login(token=token)
             logger.info("HuggingFace authentication complete.")
         except Exception:
-            logger.exception("HuggingFace login failed")
+            logger.error("HuggingFace login failed; continuing without it")
 
     _hf_authenticated = True
 

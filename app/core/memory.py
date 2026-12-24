@@ -8,7 +8,7 @@ import os
 from functools import lru_cache
 
 from dotenv import load_dotenv
-from supabase import Client, create_client
+from supabase import Client, ClientOptions, create_client
 
 load_dotenv()
 
@@ -19,7 +19,8 @@ _FROM_DB = {"ai": "assistant"}
 
 @lru_cache(maxsize=1)
 def _client() -> Client:
-    return create_client(os.getenv("SUPABASE_URL"), os.getenv("SUPABASE_KEY"))
+    options = ClientOptions(postgrest_client_timeout=10)
+    return create_client(os.getenv("SUPABASE_URL"), os.getenv("SUPABASE_KEY"), options=options)
 
 
 @lru_cache(maxsize=256)

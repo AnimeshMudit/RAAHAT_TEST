@@ -4,11 +4,13 @@ Mental-health support companion: deterministic crisis check, FAISS retrieval ove
 one Groq call, chat history in Supabase. Surfaces: web (React), terminal CLI, Telegram bot.
 
 ```
-app/core/   brain.py (chat pipeline) · knowledge.py (FAISS RAG) · memory.py (Supabase history)
+app/core/   safety.py (crisis check) · helplines.py (numbers, one place) · brain.py (chat pipeline)
+            · knowledge.py (FAISS RAG) · memory.py (Supabase history)
 app/api/    server.py (FastAPI)      app/cli/ · app/bot/
 frontend/   Vite + React chat UI (builds into static/)
-data/       source PDFs              faiss_index/  built vector index
-tests/      pytest suite (fully mocked)
+data/       source PDFs (see DATA_SOURCES.md)              faiss_index/  built vector index
+tests/      pytest suite (fully mocked); safety_cases.py lists crisis wording
+demo/       fictional patients           docs/  wireframes
 ```
 
 ## Setup
@@ -33,3 +35,8 @@ Rebuild the vector index after changing `data/`:
 ```bash
 python -c "from app.core.knowledge import build_vector_store_from_folder; build_vector_store_from_folder('data')"
 ```
+
+## Safety
+The crisis check matches explicit statements only and will miss indirect ones. It is not a
+risk-detection tool, and RAAHAT is not ready for real patients. After changing `helplines.py`, update
+`frontend/src/helplines.json` to match (a test checks this) and rebuild the frontend.

@@ -1,0 +1,27 @@
+{
+  "helplines": [
+    {
+      "name": "Tele-MANAS",
+      "numbers": [
+        "14416",
+        "1800-891-4416"
+      ],
+      "hours": "24/7, free, multilingual"
+    },
+    {
+      "name": "iCall",
+      "numbers": [
+        "9152987821"
+      ],
+      "hours": "Monday-Saturday, 8 AM-9 PM"
+    },
+    {
+      "name": "Vandrevala Foundation",
+      "numbers": [
+        "9999-666-555"
+      ],
+      "hours": "24/7"
+    }
+  ],
+  "emergency": "112"
+}

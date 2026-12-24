@@ -31,4 +31,18 @@ def test_chat_crisis(client, mock_groq):
 
 
 def test_chat_rejects_empty(client):
-    assert client.post("/api/chat", json={"message": ""}).status_code == 422
+    for message in ("", "   "):
+        assert client.post("/api/chat", json={"message": message}).status_code == 422
+
+
+def test_helplines(client):
+    body = client.get("/api/helplines").json()
+    assert body["helplines"][0]["name"] == "Tele-MANAS" and body["emergency"] == "112"
+
+
+def test_history_errors_are_clean(client, monkeypatch):
+    def fail():
+        raise RuntimeError("private detail")
+    monkeypatch.setattr("app.core.memory._client", fail)
+    for response in (client.get("/api/history"), client.delete("/api/history")):
+        assert response.status_code == 503 and "private detail" not in response.text
