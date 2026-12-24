@@ -1,4 +1,4 @@
-from app.core import brain
+from app.core import brain, memory
 
 SESSION_ID = "cli"
 
@@ -20,7 +20,7 @@ def main():
         if text.lower() in ("exit", "quit"):
             break
         if text:
-            result = brain.chat(SESSION_ID, text)
+            result = brain.chat(memory.temporary(SESSION_ID), text)
             print(f"\nRAAHAT: {result['response']}\n")
             print_rag(result["rag"])
             print()
